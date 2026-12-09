@@ -11,7 +11,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-# Environment Tweaks
 os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 os.environ["OPENVINO_DEVICE"] = "AUTO"
 os.environ["KMP_BLOCKTIME"] = "0"
@@ -20,7 +19,6 @@ os.environ["OMP_NUM_THREADS"] = "2"
 os.environ["MKL_NUM_THREADS"] = "2"
 os.environ["OPENVINO_CPU_THREADS_NUM"] = "2"
 
-# Core Imports
 from app.core.config import ConfigManager, MODEL_PATH, BAGGAGE_MODEL_PATH, IS_FROZEN
 from app.core.local_auth import (
     ALLOWED_ORIGINS,
@@ -32,7 +30,6 @@ from app.core.local_auth import (
 from app.core.logger import get_logger
 import app.core.state as state
 
-# Service Imports
 from app.services.camera import Camera
 from app.services.storage import StorageManager
 from app.services.detector import Detector
@@ -49,7 +46,6 @@ from app.services.transactions_sync import (
     transactions_sync_loop,
 )
 
-# API Routers
 from app.api.storage import router as storage_router
 from app.api.config import router as config_router
 from app.api.streaming import router as streaming_router
@@ -186,7 +182,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[Lifespan] torch thread clamp failed: {e}")
 
-    # Initialize Core
     state.config_manager = ConfigManager()
     logger.info("[Lifespan] ConfigManager initialized")
     if state.config_manager.get_middleware_credentials() is None:
@@ -194,7 +189,6 @@ async def lifespan(app: FastAPI):
             "[Lifespan] Middleware not configured: set XRAI_API_URL and XRAI_API_KEY environment variables"
         )
 
-    # Initialize Services
     try:
         logger.info("[Lifespan] Initializing Storage...")
         state.storage = StorageManager(config_manager=state.config_manager)
@@ -262,6 +256,8 @@ async def lifespan(app: FastAPI):
         )
         logger.info("[Lifespan] Detector ready")
     except Exception as e:
+        # Leave state.detector unset; the inference loop calls it every frame.
+        state.detector = None
         logger.critical(f"[Lifespan] Detector failed: {e}")
 
     try:
@@ -285,6 +281,8 @@ async def lifespan(app: FastAPI):
         )
         logger.info("[Lifespan] Baggage Detector ready")
     except Exception as e:
+        # Leave state.baggage_detector unset; the inference loop calls it per frame.
+        state.baggage_detector = None
         logger.warning(f"[Lifespan] Baggage Detector initialization failed: {e}")
 
     try:
@@ -314,7 +312,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"[Lifespan] Duplicate Sync failed: {e}")
 
-    # Start Background Tasks
     logger.info("[Lifespan] Starting background tasks...")
     res_task = asyncio.create_task(monitor_resources())
     inf_task = asyncio.create_task(start_inference_loop())
@@ -363,19 +360,16 @@ async def lifespan(app: FastAPI):
     )
 
 
-# Shutdown Helper
 def trigger_shutdown():
     """Logic to handle graceful shutdown, especially for packaged Windows apps."""
     time.sleep(0.5)
     logger.info("Graceful shutdown sequence initiated...")
 
-    # 1. Manually stop the camera to close capture/snapshot threads and update DB
-    # This is redundant with lifespan but critical if lifespan fails to trigger on Windows
+    # Redundant with lifespan, but lifespan can fail to trigger on Windows.
     if state.camera:
         logger.info("Proactively stopping Camera service...")
         state.camera.stop()
 
-    # 2. Trigger the system exit
     logger.info("Sending shutdown signal to process...")
     if sys.platform == "win32":
         # On Windows, we send a CTRL_BREAK_EVENT to ensure it bubbles up correctly
@@ -384,7 +378,6 @@ def trigger_shutdown():
         os.kill(os.getpid(), signal.SIGINT)
 
 
-# App Factory
 app = FastAPI(lifespan=lifespan)
 
 
@@ -399,10 +392,8 @@ async def shutdown_server(request: Request):
     return {"status": "success", "message": "Backend shutting down..."}
 
 
-# Development Cache Buster
 @app.middleware("http")
 async def add_no_cache_header(request, call_next):
-    # Skip caching for dev environment
     response = await call_next(request)
     if not IS_FROZEN:
         response.headers["Cache-Control"] = (
@@ -431,7 +422,6 @@ async def require_local_token(request: Request, call_next):
     return await call_next(request)
 
 
-# Routes
 app.include_router(storage_router)
 app.include_router(config_router)
 app.include_router(streaming_router)
@@ -491,9 +481,7 @@ async def health():
     }
 
 
-# Static Files (Web Hub)
 if IS_FROZEN:
-    # Check multiple possible locations for the 'dist' folder
     exe_dir = Path(sys.executable).parent.resolve()
     meipass_dir = Path(getattr(sys, "_MEIPASS", exe_dir)).resolve()
 

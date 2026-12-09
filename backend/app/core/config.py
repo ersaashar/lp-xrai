@@ -80,6 +80,34 @@ DB_DIR = DATA_DIR / "databases"
 DB_PATH = DB_DIR / DB_NAME
 MODEL_PATH = MODELS_DIR / "best_int8_openvino_model"
 BAGGAGE_MODEL_PATH = MODELS_DIR / "baggage_int8_openvino_model"
+
+
+def _find_model_dir(*preferred: str) -> Path:
+    """Pick an existing OpenVINO export under models/ matching the given names.
+
+    Model folders are versioned (best_int8_openvino_model7), so an exact name
+    would miss them. Only same-prefix folders match; never another model.
+    """
+    for name in preferred:
+        candidate = MODELS_DIR / name
+        if any(candidate.glob("*.xml")):
+            return candidate
+    stem = preferred[0]
+    try:
+        for candidate in sorted(MODELS_DIR.iterdir()):
+            if (
+                candidate.is_dir()
+                and candidate.name.startswith(stem)
+                and any(candidate.glob("*.xml"))
+            ):
+                return candidate
+    except OSError:
+        pass
+    return MODELS_DIR / preferred[0]
+
+
+MODEL_PATH = _find_model_dir("best_int8_openvino_model", "best_int8_openvino_model7")
+BAGGAGE_MODEL_PATH = _find_model_dir("baggage_int8_openvino_model")
 if not BAGGAGE_MODEL_PATH.exists():
     _fallback_baggage = (
         BASE_DIR.parent / "xray-baggage" / "model" / "baggage_openvino_int8_model"

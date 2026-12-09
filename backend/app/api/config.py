@@ -199,18 +199,20 @@ async def update_config(new_config: Dict[str, Any]):
                 gpu_unavailable = bool(
                     state.config_manager.get("inference", "gpu_unavailable")
                 )
-                state.baggage_detector = await asyncio.to_thread(
+                new_baggage_detector = await asyncio.to_thread(
                     BaggageDetector,
                     b_path,
                     processor=b_proc,
                     gpu_unavailable=gpu_unavailable,
                 )
+                # Warm up before assigning; the inference loop calls it every frame.
                 await asyncio.to_thread(
-                    state.baggage_detector.warmup,
+                    new_baggage_detector.warmup,
                     lambda: state.config_manager.update(
                         {"inference": {"gpu_unavailable": True}}
                     ),
                 )
+                state.baggage_detector = new_baggage_detector
 
             if state.baggage_detector:
                 b_conf = baggage_cfg.get("confidence_threshold")

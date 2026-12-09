@@ -50,7 +50,8 @@ class BaggageDetector:
         Initializes the YOLO model for baggage detection with tracking capabilities.
         Uses OpenVINO for high performance on Intel hardware.
         """
-        # Resolve model path with fallbacks
+        # Resolve relative paths against BASE_DIR, not the cwd; the launcher may
+        # start uvicorn from either place.
         resolved_path = None
         candidates = [
             model_path,
@@ -58,8 +59,13 @@ class BaggageDetector:
             BASE_DIR.parent / "xray-baggage" / "model" / "baggage_openvino_int8_model",
         ]
         for candidate in candidates:
-            if candidate and Path(candidate).exists():
-                resolved_path = str(Path(candidate).resolve())
+            if not candidate:
+                continue
+            path = Path(candidate)
+            if not path.is_absolute():
+                path = BASE_DIR / path
+            if any(path.glob("*.xml")):
+                resolved_path = str(path.resolve())
                 break
 
         if not resolved_path:
@@ -114,14 +120,12 @@ class BaggageDetector:
             f"(Processor mode: {self.processor})"
         )
 
-        # Tracking State
         self.track_history = {}  # {track_id: {"pos": (x, y), "last_seen": timestamp}}
         self.counted_ids = {}  # {track_id: timestamp}
         self.total_count = 0
         self.line_ratio = 0.5
         self.conf_thres = 0.25
 
-        # Cleanup monitoring
         self.last_cleanup_time = time.time()
         self.cleanup_interval = 60
         self.id_max_age = 120
@@ -129,12 +133,22 @@ class BaggageDetector:
     def get_model_metadata(self) -> dict[str, str | None]:
         return dict(self.model_metadata)
 
+    def _call(self, fn, *args, **kwargs):
+        """Re-raise StopIteration, which asyncio.to_thread cannot transfer."""
+        try:
+            return fn(*args, **kwargs)
+        except StopIteration as exc:
+            raise RuntimeError(
+                f"baggage inference failed on {self.device}: {exc}"
+            ) from exc
+
     def warmup(self, on_gpu_failure=None):
         """Compile and prime the OpenVINO baggage model before live inference."""
         frame = np.zeros((512, 512, 3), dtype=np.uint8)
         started_at = time.monotonic()
         try:
-            self.model.predict(
+            self._call(
+                self.model.predict,
                 frame,
                 imgsz=512,
                 verbose=False,
@@ -156,7 +170,8 @@ class BaggageDetector:
                         logger.warning(
                             f"Could not remember GPU failure: {persist_error}"
                         )
-                self.model.predict(
+                self._call(
+                    self.model.predict,
                     frame,
                     imgsz=512,
                     verbose=False,
@@ -223,7 +238,8 @@ class BaggageDetector:
         line_x = int(width * self.line_ratio)
 
         try:
-            results = self.model.track(
+            results = self._call(
+                self.model.track,
                 inf_frame,
                 imgsz=512,
                 persist=True,
@@ -237,7 +253,8 @@ class BaggageDetector:
                     f"Baggage inference failed on {self.device}: {e}. Falling back to CPU..."
                 )
                 self.device = "cpu"
-                results = self.model.track(
+                results = self._call(
+                    self.model.track,
                     inf_frame,
                     imgsz=512,
                     persist=True,

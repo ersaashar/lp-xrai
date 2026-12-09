@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import yaml
 from app.core.logger import get_logger
-from app.core.config import MODEL_PATH, normalize_processor_mode
+from app.core.config import BASE_DIR, MODEL_PATH, normalize_processor_mode
 
 logger = get_logger("Detector")
 
@@ -48,12 +48,20 @@ class Detector:
         Initializes the YOLO model with tracking capabilities.
         Uses OpenVINO for high performance on Intel hardware.
         """
-        # Fallback logic: if provided path doesn't exist, use the default computed MODEL_PATH
-        if model_path is None or not Path(model_path).exists():
-            if model_path:
+        # Relative paths in config.json are relative to the backend directory,
+        # not the cwd; the launcher may start uvicorn from either place.
+        if model_path is not None:
+            candidate = Path(model_path)
+            if not candidate.is_absolute():
+                candidate = BASE_DIR / candidate
+            if any(candidate.glob("*.xml")):
+                model_path = str(candidate)
+            else:
                 logger.warning(
                     f"Provided model path NOT FOUND: {model_path}. Falling back to default."
                 )
+                model_path = str(MODEL_PATH)
+        else:
             model_path = str(MODEL_PATH)
 
         self.model_path_resolved = str(Path(model_path).resolve())
@@ -68,9 +76,8 @@ class Detector:
 
         self.model_metadata = load_model_metadata(self.model_path_resolved)
 
-        # Resolve Hardware Device for OpenVINO
-        # Ultralytics often expects 'cpu' or 'gpu' for exported models.
-        # If we pass 'AUTO' or 'intel:gpu' directly, Ultralytics might think it's a CUDA device and fail.
+        # Ultralytics reads 'AUTO'/'intel:gpu' as a CUDA device and fails, so
+        # resolve the device here instead of passing the raw processor mode.
         configured_processor = processor or os.environ.get("OPENVINO_DEVICE", "AUTO")
         self.processor = normalize_processor_mode(configured_processor)
         self.allow_cpu_fallback = self.processor == "auto"
@@ -106,14 +113,12 @@ class Detector:
             f"(Processor mode: {self.processor})"
         )
 
-        # Tracking State
         self.track_history = {}  # {track_id: {"pos": (x, y), "last_seen": timestamp}}
         self.counted_ids = {}  # {track_id: timestamp}
         self.total_count = 0
         self.line_ratio = 0.5
         self.conf_thres = 0.5
 
-        # Cleanup monitoring
         self.last_cleanup_time = time.time()
         self.cleanup_interval = 60  # Clean every minute
         self.id_max_age = 120  # Remove IDs not seen for 1. 2 minutes
@@ -121,12 +126,20 @@ class Detector:
     def get_model_metadata(self) -> dict[str, str | None]:
         return dict(self.model_metadata)
 
+    def _call(self, fn, *args, **kwargs):
+        """Re-raise StopIteration, which asyncio.to_thread cannot transfer."""
+        try:
+            return fn(*args, **kwargs)
+        except StopIteration as exc:
+            raise RuntimeError(f"inference failed on {self.device}: {exc}") from exc
+
     def warmup(self, on_gpu_failure=None):
         """Compile and prime the OpenVINO model before the first live frame."""
         frame = np.zeros((640, 640, 3), dtype=np.uint8)
         started_at = time.monotonic()
         try:
-            self.model.predict(
+            self._call(
+                self.model.predict,
                 frame,
                 imgsz=640,
                 verbose=False,
@@ -148,7 +161,8 @@ class Detector:
                         logger.warning(
                             f"Could not remember GPU failure: {persist_error}"
                         )
-                self.model.predict(
+                self._call(
+                    self.model.predict,
                     frame,
                     imgsz=640,
                     verbose=False,
@@ -204,17 +218,16 @@ class Detector:
         if frame is None:
             return {"detections": [], "count": self.total_count}
 
-        # Periodic cleanup to prevent memory leaks
         self._cleanup_tracking_data()
 
-        # Resize to 640 width (maintain aspect ratio 16:9 approx)
         inf_frame = cv2.resize(frame, (640, 360))
 
         height, width = inf_frame.shape[:2]
         line_x = int(width * self.line_ratio)
 
         try:
-            results = self.model.track(
+            results = self._call(
+                self.model.track,
                 inf_frame,
                 imgsz=640,
                 persist=True,
@@ -228,7 +241,8 @@ class Detector:
                     f"Inference failed on {self.device}: {e}. Falling back to CPU..."
                 )
                 self.device = "cpu"
-                results = self.model.track(
+                results = self._call(
+                    self.model.track,
                     inf_frame,
                     imgsz=640,
                     persist=True,
@@ -249,20 +263,16 @@ class Detector:
 
         if result.obb is not None:
             for box in result.obb:
-                # Basic Properties
                 class_id = int(box.cls[0])
                 class_name = result.names[class_id]
                 confidence = float(box.conf[0])
 
-                # Filter by dynamic threshold
                 if confidence < self.conf_thres:
                     continue
 
-                # OBB Data: [center_x, center_y, w, h, rotation]
                 xywhr = box.xywhr[0].tolist()
                 cx, cy, _, _, rotation = xywhr
 
-                # Get the Axis-Aligned Bounding Box (Envelope)
                 x1, y1, x2, y2 = box.xyxy[0].tolist()
 
                 is_new_threat = False
@@ -270,23 +280,19 @@ class Detector:
                 if box.id is not None:
                     track_id = int(box.id.item())
 
-                    # Check crossing if we haven't counted this ID yet
                     if track_id not in self.counted_ids:
                         if track_id in self.track_history:
                             prev_x, _ = self.track_history[track_id]["pos"]
 
-                            # Check crossing (Left->Right OR Right->Left)
                             if (prev_x < line_x <= cx) or (prev_x > line_x >= cx):
                                 self.total_count += 1
                                 self.counted_ids[track_id] = now
                                 is_new_threat = True
 
-                    # Update history with position and timestamp
                     self.track_history[track_id] = {"pos": (cx, cy), "last_seen": now}
                     if track_id in self.counted_ids:
                         self.counted_ids[track_id] = now
 
-                # Normalize the envelope box for the UI
                 norm_bbox = [
                     x1 / width,
                     y1 / height,

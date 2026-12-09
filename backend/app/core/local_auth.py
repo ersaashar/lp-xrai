@@ -6,6 +6,9 @@ import os
 ALLOWED_ORIGINS: list[str] = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    # Browser mode: the web UI is served by the backend on port 18000.
+    "http://localhost:18000",
+    "http://127.0.0.1:18000",
     "null",
     "file://",
 ]

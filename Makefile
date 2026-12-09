@@ -41,6 +41,11 @@ build-frontend:
 build-web:
 	cd frontend && npm run build:web
 
+# prebuilt web UI shipped in script/web-dist.zip for client source runs
+build-dist-zip:
+	cd frontend && npm run build:web && \
+	uv run --no-project python -c "import shutil; shutil.make_archive('../script/web-dist','zip','.','dist')"
+
 build-all:
 	make build-web && make build-backend-pyi && make build-frontend
 

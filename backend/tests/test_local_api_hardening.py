@@ -31,6 +31,8 @@ def test_origin_allowed():
     assert origin_allowed("") is True
     assert origin_allowed("null") is True
     assert origin_allowed("http://localhost:5173") is True
+    assert origin_allowed("http://127.0.0.1:18000") is True
+    assert origin_allowed("http://localhost:18000") is True
     assert origin_allowed("https://evil.example") is False
     assert origin_allowed("http://localhost:3000") is False
 
