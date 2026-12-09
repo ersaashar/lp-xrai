@@ -1,0 +1,63 @@
+{
+    "auth": {
+        "mode": "online"
+    },
+    "updates": {
+        "auto_check": false
+    },
+    "camera": {
+        "source": 1,
+        "width": 1280,
+        "height": 720
+    },
+    "snapshot": {
+        "enabled": true,
+        "retention_days": 7,
+        "jpeg_quality": 80
+    },
+    "inference": {
+        "model_path": "models/best_int8_openvino_model",
+        "processor": "auto",
+        "confidence_threshold": 0.2,
+        "fps_limit": 5,
+        "gpu_unavailable": false
+    },
+    "baggage_detection": {
+        "enabled": true,
+        "show_boxes": false,
+        "confidence_threshold": 0.25,
+        "model_path": "models/baggage_int8_openvino_model",
+        "trim_image": true,
+        "trim_padding": 0
+    },
+    "tracking": {
+        "line_position": 0.5,
+        "enabled": true
+    },
+    "device_info": {
+        "hub_name": "",
+        "machine_id": "",
+        "timezone": "Asia/Jakarta",
+        "pic_name": ""
+    },
+    "uploader": {
+        "enabled": false,
+        "mode": "realtime",
+        "batch_schedule": "hourly",
+        "daily_time": "00:00"
+    },
+    "transactions_sync": {
+        "enabled": true,
+        "interval_seconds": 3600,
+        "batch_limit": 200
+    },
+    "monitoring": {
+        "interval_seconds": 30,
+        "request_timeout_seconds": 5,
+        "dark_threshold": 10.0,
+        "dark_mean_threshold": 10.0,
+        "dark_std_threshold": 8.0,
+        "dark_pixel_ratio_threshold": 0.97,
+        "consecutive_dark_frames": 3
+    }
+}

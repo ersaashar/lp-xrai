@@ -1,0 +1,21 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uvx ruff check --fix
+        language: system
+        types: [python]
+        files: ^backend/
+      - id: ruff-format
+        name: ruff format
+        entry: uvx ruff format
+        language: system
+        types: [python]
+        files: ^backend/
+      - id: frontend-lint
+        name: frontend lint
+        entry: bash -c 'cd frontend && ./node_modules/.bin/eslint "${@#frontend/}"' --
+        language: system
+        files: ^frontend/
+        types_or: [javascript, jsx, ts, tsx]
