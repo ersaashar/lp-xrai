@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 22
 
       - name: Determine bump type
         id: bump
@@ -42,6 +42,16 @@ jobs:
           echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
           echo "Detected bump: $BUMP"
 
+      - name: Build prebuilt web UI archive
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          cd frontend
+          npm ci
+          npm run build:web
+          rm -f ../script/web-dist.zip
+          zip -qr ../script/web-dist.zip dist
+
       - name: Bump version
         id: version
         run: |
@@ -55,7 +65,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add frontend/package.json frontend/package-lock.json
+          git add frontend/package.json frontend/package-lock.json script/web-dist.zip
           git commit -m "chore: bump version to v${{ steps.version.outputs.version }}"
           git tag "v${{ steps.version.outputs.version }}"
           git push origin main --tags

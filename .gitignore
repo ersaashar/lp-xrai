@@ -195,3 +195,5 @@ backend/models/**/*.xml
 backend/models/**/*.yaml
 backend/bin/*.exe
 .ruff_cache/
+# Prebuilt web UI consumed by script/run-app.cmd (refreshed by auto-tag CI)
+!script/web-dist.zip
