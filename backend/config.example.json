@@ -18,7 +18,7 @@
     "inference": {
         "model_path": "models/best_int8_openvino_model",
         "processor": "auto",
-        "confidence_threshold": 0.2,
+        "confidence_threshold": 0.1,
         "fps_limit": 5,
         "gpu_unavailable": false
     },
