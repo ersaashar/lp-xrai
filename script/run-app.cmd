@@ -1,5 +1,5 @@
 @echo off
-rem Run XRAI from a source checkout, no installer or .exe build.
+rem Run XRAI from a source checkout or an extracted release archive.
 rem Usage:  script\run-app.cmd
 rem Prereqs: uv on PATH (https://docs.astral.sh/uv/), backend\config.json,
 rem          an OpenVINO export under backend\models, script\web-dist.zip.
@@ -49,8 +49,8 @@ if not defined MODEL_FOUND (
 )
 echo Using model: %MODEL_FOUND%
 
-rem Always re-extract: frontend/dist is gitignored, so it survives git pull and
-rem would pair an old UI with newer backend code.
+rem Always re-extract: frontend/dist survives an in-place update and would pair
+rem an old UI with newer backend code.
 if not exist "%ROOT%\script\web-dist.zip" (
   echo ERROR: script\web-dist.zip not found.
   echo Restore it, or run "make build-dist-zip" on a build machine.
@@ -71,7 +71,8 @@ if not exist "%ROOT%\frontend\dist\index.html" (
 rem Source mode: no launch token, so browser writes are allowed.
 set "XRAI_LOCAL_TOKEN="
 set "XRAI_APP_VERSION=dev"
-for /f "delims=" %%v in ('git -C "%ROOT%" describe --tags --abbrev=0 2^>nul') do set "XRAI_APP_VERSION=%%v"
+rem No .git in an extracted archive; CI bumps this version and the tag together.
+for /f "usebackq tokens=2 delims=:, " %%v in (`findstr /r /c:"\"version\"" "%ROOT%\frontend\package.json" 2^>nul`) do set "XRAI_APP_VERSION=v%%~v"
 
 echo Syncing Python environment (first run downloads dependencies)...
 pushd "%ROOT%\backend"

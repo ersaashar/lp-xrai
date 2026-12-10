@@ -140,6 +140,23 @@ pg_electron/
 - **Intel Graphics Driver** with OpenVINO GPU runtime support.
 - **Make** (optional, for automation shortcuts).
 
+### Run a Released Archive (no git, no Node)
+
+External installs use the source archive of a release tag, not a clone.
+
+1. Download `lp-xrai-<version>.zip` from the release page and unzip it anywhere.
+2. Put `best_int8_openvino_model<version>` and `baggage_int8_openvino_model`
+   (each containing `.xml`/`.bin`) in `%USERPROFILE%\Downloads`.
+3. Run `script\setup-and-run.cmd`.
+
+`uv` is the only prerequisite. The archive ships the prebuilt web UI
+(`script\web-dist.zip`) and `backend\uv.lock`; the script copies the models into
+`backend\models`, creates `backend\config.json` from the example, syncs the Python
+environment, and opens the app.
+
+To install into another folder, or straight from a zip without unzipping first:
+`script\setup-and-run.cmd <zip> [model-source-dir] [target-dir]`.
+
 ### Quick Start
 
 1. **Clone the repository:**
