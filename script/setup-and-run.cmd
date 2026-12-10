@@ -50,20 +50,26 @@ if errorlevel 1 (
 
 rem Validate the models before touching the network, so a bad folder fails fast.
 rem The threat export is versioned (best_int8_openvino_model7) and several
-rem exports can share one folder. Pick the highest numeric suffix, matching the
-rem backend's own preference for the newest export rather than directory order.
+rem exports can share one folder. Only an all-digits suffix counts as a version:
+rem GTR falls back to string compare when either side is not numeric, and "_"
+rem sorts above "9", so a folder like ..._base_model would otherwise win.
+rem The unsuffixed name is the oldest export and counts as version 0.
 set "THREAT_NAME="
 set "THREAT_VER="
 for /d %%D in ("%SRC%\best_int8_openvino_model*") do if exist "%%~fD\*.xml" (
   set "CAND=%%~nxD"
   set "VER=!CAND:best_int8_openvino_model=!"
   if not defined VER set "VER=0"
-  if not defined THREAT_VER (
-    set "THREAT_NAME=!CAND!"
-    set "THREAT_VER=!VER!"
-  ) else if !VER! GTR !THREAT_VER! (
-    set "THREAT_NAME=!CAND!"
-    set "THREAT_VER=!VER!"
+  set "DIGITS_ONLY=1"
+  echo !VER!| findstr /r "^[0-9][0-9]*$" >NUL || set "DIGITS_ONLY="
+  if defined DIGITS_ONLY (
+    if not defined THREAT_VER (
+      set "THREAT_NAME=!CAND!"
+      set "THREAT_VER=!VER!"
+    ) else if !VER! GTR !THREAT_VER! (
+      set "THREAT_NAME=!CAND!"
+      set "THREAT_VER=!VER!"
+    )
   )
 )
 if not defined THREAT_NAME (
