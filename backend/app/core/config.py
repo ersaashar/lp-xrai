@@ -135,7 +135,7 @@ DEFAULT_CONFIG = {
     "inference": {
         "model_path": str(MODEL_PATH),
         "processor": "auto",
-        "confidence_threshold": 0.2,
+        "confidence_threshold": 0.1,
         "fps_limit": 5,
         "gpu_unavailable": False,
     },
