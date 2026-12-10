@@ -1,5 +1,5 @@
 @echo off
-setlocal
+setlocal EnableDelayedExpansion
 
 rem Fresh-clone smoke test: clone main, drop the OpenVINO exports into it, then
 rem run script\run-app.cmd. Re-running updates the existing clone in place.
@@ -7,7 +7,7 @@ rem
 rem Usage:  script\setup-and-run.cmd [model-source-dir] [target-dir]
 rem   model-source-dir  folder holding best_int8_openvino_model<version> and
 rem                     baggage_int8_openvino_model  (default: Downloads)
-rem   target-dir        clone destination (default: lp-xrai in the current folder)
+rem   target-dir        clone destination (default: %USERPROFILE%\lp-xrai)
 rem
 rem Re-running resets target-dir to origin/main, discarding edits made inside it.
 rem Stop: close the "xrai backend" window.
@@ -20,18 +20,25 @@ if not defined SRC set "SRC=%USERPROFILE%\Downloads"
 for %%I in ("%SRC%") do set "SRC=%%~fI"
 
 set "TARGET_DIR=%~2"
-if not defined TARGET_DIR for %%I in ("%CD%\lp-xrai") do set "TARGET_DIR=%%~fI"
+rem Default outside the repo: %CD% is unreliable, since double-clicking this file
+rem sets it to <repo>\script, which would nest the clone inside the working tree.
+if not defined TARGET_DIR set "TARGET_DIR=%USERPROFILE%\lp-xrai"
+rem Normalize: strip trailing separators and resolve relative paths, so the
+rem containment checks below cannot be sidestepped by "..\repo\sub\".
+for %%I in ("%TARGET_DIR%") do set "TARGET_DIR=%%~fI"
 
 rem Cloning lp-xrai from inside a checkout of lp-xrai would nest a repo inside
-rem itself. Refuse when the target is this repo or sits directly under it.
+rem itself. Refuse any target under this repo, not just the direct child case.
+rem Compared with a trailing separator so a sibling like lp-xrai2 does not match.
 for %%I in ("%~dp0..") do set "SELF_DIR=%%~fI"
-for %%I in ("%TARGET_DIR%\..") do set "TARGET_PARENT=%%~fI"
 if /i "%TARGET_DIR%"=="%SELF_DIR%" (
-  echo ERROR: target "%TARGET_DIR%" is this repo. Run from another folder or pass a target-dir.
+  echo ERROR: target "%TARGET_DIR%" is this repo. Pass a different target-dir.
   exit /b 1
 )
-if /i "%TARGET_PARENT%"=="%SELF_DIR%" (
-  echo ERROR: target "%TARGET_DIR%" is inside this repo. Run from another folder.
+set "UNDER_TEST=%TARGET_DIR%"
+set "UNDER_REST=!UNDER_TEST:%SELF_DIR%\=!"
+if /i not "!UNDER_REST!"=="!UNDER_TEST!" (
+  echo ERROR: target "%TARGET_DIR%" is inside this repo. Pass a different target-dir.
   exit /b 1
 )
 
@@ -42,10 +49,23 @@ if errorlevel 1 (
 )
 
 rem Validate the models before touching the network, so a bad folder fails fast.
-rem The threat export is versioned (best_int8_openvino_model7); several copies
-rem can sit in one folder, and the last match wins.
+rem The threat export is versioned (best_int8_openvino_model7) and several
+rem exports can share one folder. Pick the highest numeric suffix, matching the
+rem backend's own preference for the newest export rather than directory order.
 set "THREAT_NAME="
-for /d %%D in ("%SRC%\best_int8_openvino_model*") do if exist "%%~fD\*.xml" set "THREAT_NAME=%%~nxD"
+set "THREAT_VER="
+for /d %%D in ("%SRC%\best_int8_openvino_model*") do if exist "%%~fD\*.xml" (
+  set "CAND=%%~nxD"
+  set "VER=!CAND:best_int8_openvino_model=!"
+  if not defined VER set "VER=0"
+  if not defined THREAT_VER (
+    set "THREAT_NAME=!CAND!"
+    set "THREAT_VER=!VER!"
+  ) else if !VER! GTR !THREAT_VER! (
+    set "THREAT_NAME=!CAND!"
+    set "THREAT_VER=!VER!"
+  )
+)
 if not defined THREAT_NAME (
   echo ERROR: no best_int8_openvino_model^<version^> containing .xml under "%SRC%".
   exit /b 1
