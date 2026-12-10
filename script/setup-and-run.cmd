@@ -1,54 +1,34 @@
 @echo off
 setlocal EnableDelayedExpansion
 
-rem Fresh-clone smoke test: clone main, drop the OpenVINO exports into it, then
-rem run script\run-app.cmd. Re-running updates the existing clone in place.
-rem
-rem Usage:  script\setup-and-run.cmd [model-source-dir] [target-dir]
+rem Run XRAI from a released source archive: no git, no Node, no installer.
+rem Usage:  script\setup-and-run.cmd [zip] [model-source-dir] [target-dir]
+rem   zip               lp-xrai source archive; default: newest lp-xrai*.zip in
+rem                     %USERPROFILE%\Downloads. Only read when target-dir is empty.
 rem   model-source-dir  folder holding best_int8_openvino_model<version> and
-rem                     baggage_int8_openvino_model  (default: Downloads)
-rem   target-dir        clone destination (default: %USERPROFILE%\lp-xrai)
+rem                     baggage_int8_openvino_model (default: %USERPROFILE%\Downloads)
+rem   target-dir        install folder (default: the folder this script runs from)
 rem
-rem Re-running resets target-dir to origin/main, discarding edits made inside it.
+rem A target-dir without script\run-app.cmd is filled from the zip; an existing
+rem install is used as-is, so a re-run only refreshes models and launches.
 rem Stop: close the "xrai backend" window.
 
-rem Override REPO_URL to point at a fork or a local clone when testing this.
-if not defined REPO_URL set "REPO_URL=https://github.com/ersaashar/lp-xrai.git"
-
-set "SRC=%~1"
+set "ZIP=%~1"
+set "SRC=%~2"
 if not defined SRC set "SRC=%USERPROFILE%\Downloads"
 for %%I in ("%SRC%") do set "SRC=%%~fI"
 
-set "TARGET_DIR=%~2"
-rem Default outside the repo: %CD% is unreliable, since double-clicking this file
-rem sets it to <repo>\script, which would nest the clone inside the working tree.
-if not defined TARGET_DIR set "TARGET_DIR=%USERPROFILE%\lp-xrai"
-rem Normalize: strip trailing separators and resolve relative paths, so the
-rem containment checks below cannot be sidestepped by "..\repo\sub\".
+for %%I in ("%~dp0..") do set "SELF_DIR=%%~fI"
+set "TARGET_DIR=%~3"
+if not defined TARGET_DIR set "TARGET_DIR=%SELF_DIR%"
 for %%I in ("%TARGET_DIR%") do set "TARGET_DIR=%%~fI"
 
-rem Cloning lp-xrai from inside a checkout of lp-xrai would nest a repo inside
-rem itself. Refuse any target under this repo, not just the direct child case.
-rem Compared with a trailing separator so a sibling like lp-xrai2 does not match.
-for %%I in ("%~dp0..") do set "SELF_DIR=%%~fI"
-if /i "%TARGET_DIR%"=="%SELF_DIR%" (
-  echo ERROR: target "%TARGET_DIR%" is this repo. Pass a different target-dir.
-  exit /b 1
-)
-set "UNDER_TEST=%TARGET_DIR%"
-set "UNDER_REST=!UNDER_TEST:%SELF_DIR%\=!"
-if /i not "!UNDER_REST!"=="!UNDER_TEST!" (
-  echo ERROR: target "%TARGET_DIR%" is inside this repo. Pass a different target-dir.
-  exit /b 1
+if defined ZIP for %%I in ("%ZIP%") do set "ZIP=%%~fI"
+if not defined ZIP (
+  for /f "delims=" %%f in ('dir /b /a-d /o-d "%USERPROFILE%\Downloads\lp-xrai*.zip" 2^>nul') do if not defined ZIP set "ZIP=%USERPROFILE%\Downloads\%%f"
 )
 
-where git >NUL 2>&1
-if errorlevel 1 (
-  echo ERROR: git not found on PATH. Install Git for Windows first.
-  exit /b 1
-)
-
-rem Validate the models before touching the network, so a bad folder fails fast.
+rem Validate the models before touching anything, so a bad folder fails fast.
 rem The threat export is versioned (best_int8_openvino_model7) and several
 rem exports can share one folder. Only an all-digits suffix counts as a version:
 rem GTR falls back to string compare when either side is not numeric, and "_"
@@ -82,27 +62,26 @@ if not exist "%SRC%\baggage_int8_openvino_model\*.xml" (
 )
 
 echo [1/3] Preparing "%TARGET_DIR%"...
-if exist "%TARGET_DIR%\.git" (
-  git -C "%TARGET_DIR%" fetch --quiet origin main
-  if errorlevel 1 (
-    echo ERROR: git fetch failed in "%TARGET_DIR%".
+if not exist "%TARGET_DIR%\script\run-app.cmd" (
+  if not defined ZIP (
+    echo ERROR: "%TARGET_DIR%" has no XRAI code and no source archive was found.
+    echo Download lp-xrai-^<version^>.zip from the release page and pass its path,
+    echo or unzip it and run this script from the unzipped folder.
     exit /b 1
   )
-  git -C "%TARGET_DIR%" reset --hard --quiet origin/main
+  if not exist "%TARGET_DIR%" mkdir "%TARGET_DIR%"
+  echo Extracting "!ZIP!"...
+  "%SystemRoot%\System32\tar.exe" -xf "!ZIP!" -C "%TARGET_DIR%" --strip-components=1
   if errorlevel 1 (
-    echo ERROR: git reset failed in "%TARGET_DIR%".
+    echo ERROR: failed to extract "!ZIP!".
+    exit /b 1
+  )
+  if not exist "%TARGET_DIR%\script\run-app.cmd" (
+    echo ERROR: "!ZIP!" is not an XRAI source archive ^(script\run-app.cmd missing^).
     exit /b 1
   )
 ) else (
-  if exist "%TARGET_DIR%" (
-    echo ERROR: "%TARGET_DIR%" exists and is not a git clone. Delete it first.
-    exit /b 1
-  )
-  git clone --quiet "%REPO_URL%" "%TARGET_DIR%"
-  if errorlevel 1 (
-    echo ERROR: failed to clone %REPO_URL%.
-    exit /b 1
-  )
+  echo Using existing code in "%TARGET_DIR%".
 )
 
 echo [2/3] Copying OpenVINO models from "%SRC%"...
@@ -119,7 +98,5 @@ if errorlevel 1 (
 echo Copied %THREAT_NAME% and baggage_int8_openvino_model.
 
 echo [3/3] Starting application...
-rem run-app.cmd creates backend\config.json from config.example.json and resolves
-rem the export by name prefix, so a version other than the example's still loads.
 call "%TARGET_DIR%\script\run-app.cmd"
 exit /b %errorlevel%
